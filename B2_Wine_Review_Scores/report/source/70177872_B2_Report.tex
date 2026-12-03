@@ -1,0 +1,168 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[a4paper,top=14mm,bottom=16mm,left=13mm,right=13mm,columnsep=5.5mm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\titleformat{\section}{\normalfont\bfseries\normalsize}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\bfseries\small}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{2.5pt plus 1pt}
+\titlespacing*{\subsection}{0pt}{4.5pt plus 1pt minus 1pt}{1.5pt plus 1pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{6pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+
+\begin{document}
+
+\twocolumn[{
+\begin{@twocolumnfalse}
+\begin{center}
+{\small\scshape The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}\par\vspace{3pt}
+{\Large\bfseries Task B2: Predicting Wine Critic Scores from Tasting Notes and Metadata}\par\vspace{4pt}
+{\normalsize Umar Bokhari \quad$|$\quad Roll No.\ 70177872 \quad$|$\quad Section BSRAI-A}\par\vspace{2pt}
+{\footnotesize Repository: \url{https://github.com/umarbokhari/AI101-ML-Assignment-70177872} \quad$|$\quad Instructor: Dr.\ Muhammad Awais, AI Architect}\par\vspace{5pt}
+\hrule
+\vspace{6pt}
+\end{center}
+\end{@twocolumnfalse}
+}]
+
+\section{Introduction}
+WineEnthusiast critic scores (80--100 points) reflect both objective bottle attributes (price, provenance) and qualitative tasting notes written by sommeliers. After removing 9,983 exact duplicate reviews to prevent train--test leakage, we evaluate a mean baseline alongside Ridge, Linear SVR, SGDRegressor, and LightGBM on 119,988 unique reviews using metadata-only, text-only, and combined features. LightGBM on combined features achieved the best test performance ($R^2 = 0.7845$, RMSE 1.4354, MAE 1.1107), outperforming metadata-only LightGBM ($R^2 = 0.5968$) by $+0.1877\,R^2$.
+
+\section{Problem Statement}
+Given a review $\mathbf{x}$ comprising a free-text tasting note (\texttt{description}, mean 40.4 words), numeric \texttt{price}, and categorical metadata (\texttt{country}, \texttt{province}, \texttt{variety}, \texttt{winery}, \texttt{taster\_name}), learn $f: \mathbf{x} \mapsto y \in [80, 100]$. Success is measured by MAE, RMSE, and $R^2$ on a strictly de-duplicated held-out test split.
+
+\section{Dataset Used}
+We use the WineEnthusiast Wine Reviews dataset (\texttt{winemag-data-130k-v2.csv}) via Kaggle [1]. Starting from 129,971 rows, de-duplicating on (\texttt{description}, \texttt{title}, \texttt{points}, \texttt{price}, \texttt{winery}) before splitting removes 9,983 exact duplicates, leaving 119,988 unique reviews. Because \texttt{price} is right-skewed and missing in 7.0\% of rows, we use $\log(\text{price})$ with median imputation plus a \texttt{price\_missing} indicator, one-hot encode top-40 categories per field, and extract 20k uni-/bi-gram TF-IDF features.
+
+\section{Dataset Statistics}
+Table~1 summarises the de-duplicated dataset; Figure~1 shows the bell-shaped score distribution, $\log(\text{price})$ distribution, and $r=0.6177$ correlation.
+
+\begin{table}[htbp]
+\centering
+\caption{Dataset statistics.}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Samples (raw / after dedup) & 129,971 / 119,988 (9,983 removed) \\
+Features (num / cat / text) & 3 numeric / 5 cat. / 1 text \\
+Target range / mean $\pm$ sd & 80--100 / 88.44 $\pm$ 3.09 points \\
+Price missingness / log-corr & 7.0\% / $r = 0.6177$ with points \\
+Mean description / TF-IDF vocab & 40.4 words / 20,000 n-grams \\
+Train / val / test (80/10/10) & 95,990 / 11,999 / 11,999 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/B2_eda.png}
+\caption{EDA: critic points distribution (left), $\log(\text{price})$ histogram (centre), and points vs.\ $\log(\text{price})$ ($r=0.62$, right).}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+Supervised regression comparing a Mean Baseline (\texttt{DummyRegressor}), Ridge Regression ($L_2$-regularised linear), Linear SVR, SGDRegressor, and LightGBM on sparse combined features. All imputers, scalers, encoders, and TF-IDF vectorisers sit inside a \texttt{ColumnTransformer} fitted on the training set only.
+
+\subsection{Data Split Approach}
+Random 80/10/10 train/val/test split (95,990 / 11,999 / 11,999; seed 42) performed strictly after de-duplication. Regularisation parameters ($\alpha$ for Ridge, $C$ for Linear SVR) are selected on the validation set by RMSE before single-pass test evaluation.
+
+\subsection{Parameter Settings}
+Table~2 lists the validation search spaces and chosen hyperparameters.
+
+\begin{table}[htbp]
+\centering
+\caption{Hyperparameter settings.}
+\scriptsize
+\begin{tabularx}{\linewidth}{@{}p{1.85cm}Xp{2.2cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Search space} & \textbf{Selected} \\
+\midrule
+Mean Baseline & Strategy = mean & Constant $\hat{y}=88.44$ \\
+Ridge & $\alpha \in \{0.5, 1, 2, 5, 10\}$ & $\alpha = 2.0$ \\
+LinearSVR & $C \in \{0.25, 0.5, 1.0\}$ & $C = 0.5$ \\
+SGDRegressor & $\alpha=10^{-4}$, max\_iter=1000 & Default \\
+LightGBM & 500 trees, lr=0.08, leaves=63 & 500, lr=0.08 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~3 lists full test-set metrics, Table~4 gives the metadata vs.\ text vs.\ combined ablation, and Figure~2 plots diagnostics and score-band MAE.
+
+\begin{table}[htbp]
+\centering
+\caption{Test-set regression results on combined features (best in bold).}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{$R^2$} \\
+\midrule
+Mean Baseline & 2.5290 & 3.0923 & 0.0000 \\
+Ridge ($\alpha=2$) & 1.1504 & 1.4743 & 0.7727 \\
+LinearSVR ($C=0.5$) & 1.1594 & 1.4897 & 0.7679 \\
+SGDRegressor & 1.2894 & 1.6751 & 0.7065 \\
+\textbf{LightGBM} & \textbf{1.1107} & \textbf{1.4354} & \textbf{0.7845} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/B2_results.png}
+\caption{LightGBM test diagnostics: predicted vs.\ actual (left), residuals (centre), and MAE per points band showing tail degradation (right).}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Modality ablation on Ridge and LightGBM (test set).}
+\scriptsize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Features} & \textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{$R^2$} \\
+\midrule
+Metadata only & Ridge & 1.6423 & 2.0812 & 0.5471 \\
+Metadata only & LightGBM & 1.5364 & 1.9637 & 0.5968 \\
+Text only & Ridge & 1.3234 & 1.6853 & 0.7030 \\
+Text only & LightGBM & 1.3267 & 1.6940 & 0.6999 \\
+Combined & Ridge & 1.1504 & 1.4743 & 0.7727 \\
+\textbf{Combined} & \textbf{LightGBM} & \textbf{1.1107} & \textbf{1.4354} & \textbf{0.7845} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analysis}
+\textbf{Value of tasting notes:} Tasting notes carry stronger signal than price and origin alone: text-only Ridge reaches $R^2=0.7030$ vs.\ $0.5471$ metadata-only, and combining both raises LightGBM $R^2$ from 0.5968 to 0.7845 ($+0.1877\,R^2$, RMSE $1.9637 \to 1.4354$). \textbf{Sentiment words (Ridge):} Top positive tokens reflect praise (\texttt{gorgeous}: $+6.55$, \texttt{beautiful}: $+6.09$, \texttt{delicious}: $+5.90$, \texttt{superb}: $+5.81$, \texttt{complex}: $+5.59$), whereas negative tokens flag defects (\texttt{lacks}: $-6.09$, \texttt{sour}: $-5.03$, \texttt{odd}: $-4.59$, \texttt{strange}: $-4.44$, \texttt{watery}: $-4.24$). \textbf{Extremes and regression to the mean:} LightGBM MAE is lowest in dense middle bands (85--89: 1.014, $n=6,248$; 90--94: 1.129, $n=4,299$) but worsens sharply at the tails (80--84: 1.406, $n=1,216$; 95--100: 1.825, $n=236$). Minimising squared/absolute error under noisy text pulls predictions toward the conditional mean (88.44), compressing tail predictions inward. \textbf{Impact of skipping de-duplication:} Repeating Ridge without de-duplication artificially improves test metrics (RMSE $1.4743 \to 1.4546$, $R^2$ $0.7727 \to 0.7771$) because ~7.7\% duplicate rows leak identical test notes and scores into training.
+
+\section{Conclusion}
+Combining tasting-note TF-IDF features with $\log(\text{price})$ and origin metadata enables LightGBM to explain 78.45\% of critic score variance (MAE 1.11 points) on de-duplicated reviews. De-duplication prevents artificial score inflation, while regression to the mean limits accuracy at 95+ extremes; next, we would fine-tune a pretrained transformer encoder on full tasting notes.
+
+\section*{AI Use Disclosure}
+I used Antigravity (Gemini 4 Hydrogen) for generating boilerplate Jupyter notebook code and LaTeX formatting. The following parts were generated or substantially assisted by AI: notebook cell scaffolding in \texttt{B2\_notebook.ipynb} and LaTeX layout of this report. I verified this content by executing every cell top-to-bottom on the WineEnthusiast dataset and checking all reported metrics against \texttt{B2\_summary.json}. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\section*{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=*,itemsep=1pt,topsep=2pt]
+\footnotesize
+\item Z. Thoutt, ``Wine Reviews (WineEnthusiast),'' Kaggle, 2017. \url{https://www.kaggle.com/datasets/zynicide/wine-reviews}
+\item F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{JMLR}, vol.\ 12, pp.\ 2825--2830, 2011.
+\end{enumerate}
+
+\end{document}
