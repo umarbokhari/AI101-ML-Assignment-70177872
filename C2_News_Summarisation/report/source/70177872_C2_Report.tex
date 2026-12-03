@@ -1,0 +1,166 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[a4paper,top=14mm,bottom=16mm,left=13mm,right=13mm,columnsep=5.5mm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\titleformat{\section}{\normalfont\bfseries\normalsize}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\bfseries\small}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{2.5pt plus 1pt}
+\titlespacing*{\subsection}{0pt}{4.5pt plus 1pt minus 1pt}{1.5pt plus 1pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{6pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+
+\begin{document}
+
+\twocolumn[{
+\begin{@twocolumnfalse}
+\begin{center}
+{\small\scshape The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}\par\vspace{3pt}
+{\Large\bfseries Task C2: Abstractive News Summarisation on XSum: Lead-1, BiGRU+Attention, and Fine-Tuned T5-small}\par\vspace{4pt}
+{\normalsize Umar Bokhari \quad$|$\quad Roll No.\ 70177872 \quad$|$\quad Section BSRAI-A}\par\vspace{2pt}
+{\footnotesize Repository: \url{https://github.com/umarbokhari/AI101-ML-Assignment-70177872} \quad$|$\quad Instructor: Dr.\ Muhammad Awais, AI Architect}\par\vspace{5pt}
+\hrule
+\vspace{6pt}
+\end{center}
+\end{@twocolumnfalse}
+}]
+
+\section{Introduction}
+Extreme single-sentence news summarisation requires synthesizing salient events across long articles using heavy paraphrasing rather than extractive copying. On the BBC Extreme Summarisation (XSum) benchmark, where 82.76\% of reference summary bigrams are novel relative to the source document, we evaluate three paradigms: an extractive Lead-1 baseline, a Bidirectional GRU encoder-decoder with Bahdanau attention trained from scratch, and a fine-tuned \texttt{t5-small} Transformer.
+
+\section{Problem Statement}
+Given a news article truncated to 400 tokens, generate a concise single-sentence summary evaluated against human BBC highlights on 1,000 held-out test articles using \texttt{ROUGE-1}, \texttt{ROUGE-2}, and \texttt{ROUGE-L} F1 scores plus mean word length. We also audit 20 generated \texttt{t5-small} summaries to quantify intrinsic and extrinsic factual hallucinations.
+
+\section{Dataset Used}
+We use \texttt{EdinburghNLP/xsum} (204,045 training / 11,332 validation / 11,334 test BBC articles paired with one-sentence editorial summaries). Due to local 6 GB VRAM constraints, we sample 20,000 training, 1,000 validation, and 1,000 test articles with fixed seed 42. Training articles average 369.9 words (median 295.0, 95th percentile 920.0), while summaries average 21.1 words (median 21.0, p95 29.0), yielding a mean compression ratio of 0.1039 and 82.76\% novel summary bigrams.
+
+\section{Dataset Statistics}
+Table 1 summarizes XSum split sizes, document/summary lengths, and abstractiveness.
+
+\begin{table}[htbp]
+\centering
+\caption{Dataset statistics.}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Full / Sampled Splits & 204k/11.3k/11.3k (full); 20k/1k/1k (used) \\
+Article Word Length & Mean 369.9, Median 295.0, P95 920.0 \\
+Summary Word Length & Mean 21.1, Median 21.0, P95 29.0 \\
+Mean Compression Ratio & 0.1039 (summary / article words) \\
+Novel Bigram Rate & 82.76\% (high abstractiveness) \\
+Subword Tokenizers & 12k SentencePiece BPE (M1); T5 WordPiece/SP \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/C2_eda.png}
+\caption{XSum training article word lengths (with 400-token truncation cutoff, left) and reference summary lengths (right).}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+Lead-1 selects the article's first sentence directly. Model 1 (\texttt{BiGRU+Attn}) trains a 1-layer BiGRU encoder (emb 256, hid 256, dropout 0.25) and Bahdanau-attention GRU decoder over a 12,000-piece BPE vocabulary (Adam lr=$10^{-3}$, batch 32, teacher forcing 0.5, early stopping patience 2; stopped at epoch 5 in 822.6 s). Model 2 fine-tunes \texttt{t5-small} for 2 epochs with prefix \texttt{summarize:} (AdamW lr=$3\times 10^{-4}$, batch 16, linear warmup, AMP, 597.3 s) using beam search ($k=4$, \texttt{no\_repeat\_ngram\_size=3}).
+
+\subsection{Data Split Approach}
+The 12,000-token SentencePiece BPE model and all gradients are fit strictly on the 20,000 sampled training articles. Validation loss on the 1,000-article dev split governs Model 1 early stopping, and ROUGE plus hallucination audits run once on the 1,000-article test split.
+\begin{table*}[t]
+\centering
+\caption{Five XSum test examples comparing reference summaries against Model 1 (BiGRU+Attn) and Model 2 (T5-small FT).}
+\scriptsize
+\begin{tabularx}{\linewidth}{@{}p{0.25cm}p{3.9cm}p{4.3cm}p{4.3cm}p{4.0cm}@{}}
+\toprule
+\textbf{\#} & \textbf{Article Topic / Fact} & \textbf{Reference Summary} & \textbf{Model 1 (BiGRU+Attn)} & \textbf{Model 2 (T5-small FT)} \\
+\midrule
+1 & Sarah Johnson hurt in M62 minibus crash (friend Bethany died) & A woman who was seriously hurt in a fatal hen party motorway crash is now helping... rebuild their lives. & A woman who was a her to to her life to a her to to her life to the her life... & A woman who \textit{died} in a bus crash in Liverpool has said she was ``giddy'' for a hen party. \\
+2 & Bramall Hall (Stockport, Greater Manchester) restored & A Tudor manor house has reopened following a \pounds 2.2m makeover. & A of of a museum in the has been a a a a on the. & A new manor in \textit{Dunham Massey} has been transformed into a ``jewel in the crown''... \\
+3 & Disney World lighthouse memorial for alligator victim & Walt Disney World has unveiled a lighthouse memorial for a young boy... & A man has been a a a a a a a a of the the of the has been... & Disney World has installed a lighthouse to help spread awareness of the alligator boy's death. \\
+4 & NI pork plants inspected by China for pork exports & The agriculture minister is to return to China next month as attempts... continue. & The Irish Minister Nicola Flanagan has has the has of the the has been... & Northern Ireland is hoping to sell \textit{beef} into the \textit{United States}. \\
+5 & Blackpool sign Bournemouth's Allsop (25) and Cooke (20) & Blackpool have signed Bournemouth goalkeeper Ryan Allsop and midfielder Callum Cooke... & League One side have signed signed signed... a on loan until the end of the season & Blackpool have signed \textit{Blackpool} midfielder \textit{David} Allsop on a season-long loan deal. \\
+\bottomrule
+\end{tabularx}
+\label{tab:examples}
+\end{table*}
+
+\subsection{Parameter Settings}
+Table 3 summarizes model configurations and training schedules on the RTX 4050 GPU.
+
+\begin{table}[htbp]
+\centering
+\caption{Hyperparameter settings.}
+\scriptsize
+\begin{tabularx}{\linewidth}{@{}p{1.85cm}Xp{2.2cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Search space} & \textbf{Selected} \\
+\midrule
+Lead-1 Baseline & First sentence extraction & Max 1 sentence \\
+Model 1 (BiGRU+Attn) & BiGRU(256)/GRU+Attn, SP 12k, lr=$10^{-3}$ & Ep 5 stop (best Ep 3, 822.6 s) \\
+Model 2 (T5-small FT) & AdamW lr=$3\times 10^{-4}$, batch 16, AMP & 2 epochs (597.3 s), beam $k=4$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table 4 compares ROUGE-1, ROUGE-2, ROUGE-L F1 scores and average summary lengths across all 1,000 XSum test articles.
+
+\begin{table}[htbp]
+\centering
+\caption{XSum test-set ROUGE F1 scores (\%) and mean summary word length ($n=1{,}000$).}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & ROUGE-1 & ROUGE-2 & ROUGE-L & Avg Len \\
+\midrule
+Lead-1 Baseline & 16.76 & 1.62 & 12.36 & 21.1 \\
+Model 1 (BiGRU+Attn) & 19.44 & 3.48 & 16.65 & 19.7 \\
+Model 2 (T5-small FT) & \textbf{30.79} & \textbf{9.25} & \textbf{23.89} & 18.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/C2_results.png}
+\caption{Training/validation cross-entropy loss curves for BiGRU vs.\ T5-small (left) and XSum test ROUGE comparison (right).}
+\end{figure}
+
+
+
+\subsection{Analysis}
+Lead-1 performs poorly (1.62 ROUGE-2) because BBC XSum excludes the introductory sentence from articles and demands extreme whole-document synthesis (82.76\% novel bigrams; 0.1039 compression), unlike news datasets where Lead-3 is strong. Model 1 converges early at epoch 3 (val loss 6.9653 vs.\ train 5.6353) and achieves 19.44 ROUGE-1, yet Table~\ref{tab:examples} exposes severe grammatical collapse and greedy token repetition (``signed signed signed''). Fine-tuned \texttt{t5-small} lowers val loss from 2.5411 to 2.5038 and reaches 30.79 ROUGE-1 / 9.25 ROUGE-2 / 23.89 ROUGE-L with fluent journalistic style. However, auditing 20 \texttt{t5-small} test summaries reveals a critical faithfulness bottleneck: automated proper-noun checking flags 4/20 (20\%) unseen names (``David'' Allsop, ``David'' Strachan, ``Premier League'', ``James'' Surman), while close inspection against article facts identifies intrinsic or extrinsic hallucinations in 14/20 (70\%) cases---including swapping pork/China for beef/United States (Ex.\ 4), replacing Stockport's Bramall Hall with Dunham Massey (Ex.\ 2), and turning survivor injuries or attempted wounding into fatalities (Ex.\ 1 and audit item 8).
+
+\section{Conclusion}
+Pretrained sequence-to-sequence transfer learning (\texttt{t5-small}, 30.79 ROUGE-1) strongly outperforms both extractive Lead-1 (16.76) and from-scratch BiGRU+Attention (19.44) on abstractive XSum summarisation. Nevertheless, fluent Transformer summaries frequently hallucinate entities, quantities, and outcomes, underscoring the need for factual consistency reranking beyond ROUGE.
+
+\section*{AI Use Disclosure}
+An AI coding assistant (Antigravity) helped structure the SentencePiece+BiGRU baseline, \texttt{t5-small} fine-tuning loop, ROUGE evaluation script, and LaTeX report formatting. All dataset sampling, model training, beam decoding, automated unseen-entity checks, and manual 20-summary hallucination verification were executed locally on the RTX 4050 GPU.
+
+\section*{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=*,itemsep=1pt,topsep=2pt]
+\footnotesize
+\item S.~Narayan, S.~B.~Cohen, and M.~Lapata, ``Don't give me the details, just the summary! Topic-aware convolutional neural networks for extreme summarization,'' in \emph{Proc.\ EMNLP}, 2018.
+\item C.~Raffel et~al., ``Exploring the limits of transfer learning with a unified text-to-text transformer,'' \emph{JMLR}, vol.~21, no.~140, 2020.
+\item J.~Maynez, S.~Narayan, B.~Bohnet, and R.~McDonald, ``On faithfulness and factuality in abstractive summarization,'' in \emph{Proc.\ ACL}, 2020.
+\end{enumerate}
+
+\end{document}
