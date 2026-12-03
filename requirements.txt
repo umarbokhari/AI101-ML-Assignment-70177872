@@ -18,6 +18,7 @@ rouge-score>=0.1.2
 nltk>=3.8
 sentencepiece>=0.2.0
 protobuf>=4.25
+sacremoses>=0.1.1
 pillow>=10.0
 jupyter>=1.0
 ipykernel>=6.29
