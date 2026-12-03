@@ -1,0 +1,31 @@
+# Virtual environments
+venv/
+.venv/
+
+# Datasets (keep data/README.md tracked)
+**/data/*
+!**/data/README.md
+
+# Large model checkpoints and artifacts (> 50 MB)
+*.pt
+*.pth
+*.h5
+*.pkl
+*.ckpt
+*.bin
+*.safetensors
+checkpoints/
+
+# Jupyter & Python caches
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
