@@ -1,0 +1,154 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[a4paper,top=14mm,bottom=16mm,left=13mm,right=13mm,columnsep=5.5mm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\titleformat{\section}{\normalfont\bfseries\normalsize}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\bfseries\small}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{2.5pt plus 1pt}
+\titlespacing*{\subsection}{0pt}{4.5pt plus 1pt minus 1pt}{1.5pt plus 1pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{6pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+
+\begin{document}
+
+\twocolumn[{
+\begin{@twocolumnfalse}
+\begin{center}
+{\small\scshape The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}\par\vspace{3pt}
+{\Large\bfseries Task C3: Image Captioning with a CNN Encoder and an LSTM Decoder}\par\vspace{4pt}
+{\normalsize Umar Bokhari \quad$|$\quad Roll No.\ 70177872 \quad$|$\quad Section BSRAI-A}\par\vspace{2pt}
+{\footnotesize Repository: \url{https://github.com/umarbokhari/AI101-ML-Assignment-70177872} \quad$|$\quad Instructor: Dr.\ Muhammad Awais, AI Architect}\par\vspace{5pt}
+\hrule
+\vspace{6pt}
+\end{center}
+\end{@twocolumnfalse}
+}]
+
+\section{Introduction}
+Automatic image captioning bridges visual recognition and natural language generation, aiding accessibility and content indexing. Using frozen ImageNet-pretrained ResNet-50 features on 8,091 Flickr8k images (split strictly by image 6,000/1,000/1,091), we compare a global Merge-LSTM decoder (Model 1) against a $4\times 4$ Spatial-Attention LSTM decoder (Show, Attend and Tell, Model 2) under greedy and beam search ($k=3, 5$). Spatial attention with beam search ($k=5$) reached 60.25 BLEU-1 and 19.98 BLEU-4, outperforming Merge-LSTM (58.00 BLEU-1, 18.99 BLEU-4).
+
+\section{Problem Statement}
+Given an RGB image $I$, extract CNN visual features and generate a fluent English caption $\mathbf{y} = (y_1, \dots, y_T)$ word by word. Success is evaluated by corpus BLEU-1..4 against all five human reference captions per test image, alongside lexical diversity (distinct generated words). All five captions of any image must reside in the same split to prevent visual leakage.
+
+\section{Dataset Used}
+We use the Flickr8k dataset via Kaggle [1] (8,091 images $\times$ 5 captions $= 40,455$ captions). Captions are lowercased, stripped of punctuation, and bracketed with \texttt{<start>} and \texttt{<end>} tokens. Building the vocabulary on the 6,000 training images with minimum frequency threshold 5 reduces 7,742 unique words to 2,553 tokens (including 4 special tokens).
+
+\section{Dataset Statistics}
+Table~1 summarises Flickr8k split, vocabulary, and caption-length statistics; Figure~1 plots caption lengths and top training words.
+
+\begin{table}[htbp]
+\centering
+\caption{Dataset statistics.}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Images / total captions & 8,091 / 40,455 (5 per image) \\
+Mean caption length & 10.79 words \\
+Vocab (all train / min\_freq=5) & 7,742 / 2,553 tokens \\
+Train / val / test (by image) & 6,000 / 1,000 / 1,091 images \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/C3_eda.png}
+\caption{EDA: caption word-length histogram (left) and top-15 most frequent training words (right).}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+Supervised image-to-text sequence generation on Windows 11 with an NVIDIA RTX 4050 (6\,GB) GPU. ResNet-50 features are cached once: 2,048-d pooled vectors for Model 1 (Merge-LSTM, 69.3\,s training) and $4\times 4\times 2,048$ spatial grids for Model 2 (Spatial-Attention LSTM, 295.0\,s training).
+
+\subsection{Data Split Approach}
+Images are randomly permuted (seed 42) and split by image into 6,000 train (30,000 pairs), 1,000 validation, and 1,091 test images. The vocabulary and all model weights are fitted solely on the 6,000-image training split, with early stopping (patience 3) on validation loss.
+
+\subsection{Parameter Settings}
+Table~2 details model architectures and training hyperparameters (Adam, lr=$10^{-3}$, batch size 64).
+
+\begin{table}[htbp]
+\centering
+\caption{Hyperparameter settings.}
+\scriptsize
+\begin{tabularx}{\linewidth}{@{}p{1.85cm}Xp{2.2cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Search space} & \textbf{Selected} \\
+\midrule
+M1: Merge-LSTM & ResNet-50 pool (2048), emb=256, hid=256, drop=0.3 & Best ep=9 (val 2.703) \\
+M2: Spatial-Attn & ResNet-50 $4\times 4$ grid, attn=256, hid=256, drop=0.3 & Best ep=8 (val 2.754) \\
+Decoding & Greedy vs.\ Beam ($k=3, 5$), max\_len=25 & Beam $k=5$ best BLEU \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~3 reports corpus BLEU-1..4 and distinct words on the 1,091 test images; Figure~2 shows loss curves and BLEU; Figure~3 shows six captioned test images.
+
+\begin{table}[htbp]
+\centering
+\caption{Test-set corpus BLEU-1..4 and distinct generated words (best in bold).}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Decode} & \textbf{B-1} & \textbf{B-2} & \textbf{B-3} & \textbf{B-4} & \textbf{Vocab} \\
+\midrule
+Merge-LSTM & Greedy & 57.54 & 39.45 & 26.00 & 16.88 & 372 \\
+Merge-LSTM & Beam $k$=3 & 58.06 & 40.34 & 27.54 & 18.54 & \textbf{407} \\
+Merge-LSTM & Beam $k$=5 & 58.00 & 40.35 & 27.79 & 18.99 & 388 \\
+Spatial-Attn & Greedy & 57.44 & 39.86 & 26.53 & 17.48 & 333 \\
+Spatial-Attn & Beam $k$=3 & 60.04 & 42.11 & 28.92 & 19.66 & 365 \\
+\textbf{Spatial-Attn} & \textbf{Beam $k$=5} & \textbf{60.25} & \textbf{42.52} & \textbf{29.35} & \textbf{19.98} & 355 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/C3_results.png}
+\caption{Training/validation cross-entropy loss curves (left) and test corpus BLEU-1..4 across models and decoding strategies (right).}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/C3_examples.png}
+\caption{Six test examples (top: three good captions; bottom: three poor captions showing repetition, gender bias, and object confusion).}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Beam search vs.\ greedy and diversity:} Beam search improves BLEU consistently on both models (Spatial-Attn BLEU-4 rises from 17.48 greedy to 19.66 at $k=3$ and 19.98 at $k=5$). However, increasing beam width from $k=3$ to $k=5$ reduces distinct words used (Merge-LSTM: $407 \to 388$; Spatial-Attn: $365 \to 355$), confirming that wider beams favour safer, high-frequency phrasings. \textbf{Safe, repetitive captions:} Out of 2,553 vocabulary words, models use only 333--407 distinct words across 1,091 test images (~13--16\% of vocab) because MLE cross-entropy rewards high-prior templates like ``a black dog runs through the grass'' (Good 1--2 in Figure~3), while lacking coverage penalties causes phrase loops (Poor 1: ``in a black jacket and a black jacket...''). \textbf{Common error modes:} Figure~3 illustrates gender/prior bias (Poor 2 predicts ``two men playing basketball'' on female players), object substitution toward dominant training classes (Poor 3 predicts ``two dogs'' instead of ``two cows''), and omitted secondary objects (Good 2 misses the red frisbee).
+
+\section{Conclusion}
+Spatial attention over ResNet-50 feature maps with beam search ($k=5$) outperforms the Merge-LSTM baseline across all BLEU metrics (19.98 vs.\ 18.99 BLEU-4) in under 5 minutes on an RTX 4050 GPU. Both decoders rely on a narrow ~355-word safe vocabulary and inherit dataset gender/object priors; next, we would apply coverage penalties to curb repetition and compare against a pretrained ViT--GPT2 or BLIP model.
+
+\section*{AI Use Disclosure}
+I used Antigravity (Gemini 4 Hydrogen) for generating boilerplate PyTorch/notebook code and LaTeX formatting. The following parts were generated or substantially assisted by AI: notebook cell scaffolding in \texttt{C3\_notebook.ipynb} and LaTeX layout of this report. I verified this content by executing every cell top-to-bottom on Flickr8k and checking all metrics and generated captions against \texttt{C3\_summary.json}. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\section*{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=*,itemsep=1pt,topsep=2pt]
+\footnotesize
+\item M. Hodosh, P. Young, and J. Hockenmaier, ``Framing image description as a ranking task: Data, models and evaluation metrics,'' \textit{JAIR}, vol.\ 47, pp.\ 853--899, 2013. Kaggle: \url{https://www.kaggle.com/datasets/adityajn105/flickr8k}
+\item K. Xu et al., ``Show, attend and tell: Neural image caption generation with visual attention,'' \textit{ICML}, 2015.
+\end{enumerate}
+
+\end{document}
